@@ -1,0 +1,70 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - 'public/**'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check SERVER_URL is set
+        run: |
+          if grep -q 'SERVER_URL = "https://YOUR-APP-NAME' public/index.html; then
+            echo "::error::Set your Render URL in public/index.html (SERVER_URL) before building the APK."
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Create Capacitor project
+        run: |
+          mkdir mobile
+          cd mobile
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          cp -r ../public www
+          npx cap init "YT Live Streamer" com.ytlive.streamer --web-dir www
+          npx cap add android
+          npx cap sync android
+
+      - name: Add Android permissions
+        working-directory: mobile
+        run: |
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          for P in INTERNET READ_MEDIA_VIDEO READ_EXTERNAL_STORAGE; do
+            if ! grep -q "android.permission.$P" "$MANIFEST"; then
+              sed -i "s|<application|<uses-permission android:name=\"android.permission.$P\" />\n    <application|" "$MANIFEST"
+            fi
+          done
+          cat "$MANIFEST"
+
+      - name: Build debug APK
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yt-live-streamer-apk
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
