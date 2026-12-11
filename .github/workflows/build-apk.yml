@@ -16,12 +16,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check SERVER_URL is set
-        run: |
-          if grep -q 'SERVER_URL = "https://YOUR-APP-NAME' public/index.html; then
-            echo "::error::Set your Render URL in public/index.html (SERVER_URL) before building the APK."
-            exit 1
-          fi
+      - name: Set server URL
+        run: sed -i 's|https://YOUR-APP-NAME.onrender.com|https://yt-degb.onrender.com|' public/index.html
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -54,7 +50,6 @@ jobs:
               sed -i "s|<application|<uses-permission android:name=\"android.permission.$P\" />\n    <application|" "$MANIFEST"
             fi
           done
-          cat "$MANIFEST"
 
       - name: Build debug APK
         working-directory: mobile/android
