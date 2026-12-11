@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a12">
+<title>24/7 YouTube Live</title>
+<style>
+  :root {
+    --bg: #0a0a12;
+    --card: #12121e;
+    --line: #23233a;
+    --text: #e8e8f5;
+    --muted: #8a8aa8;
+    --neon: #00f0ff;
+    --pink: #ff2e93;
+    --green: #39ff14;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  }
+  .wrap { max-width: 480px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 8px 0 16px; color: var(--neon); text-shadow: 0 0 12px rgba(0,240,255,.6); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--muted); margin: 0 0 12px; }
+  .status { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: #555; flex: none; }
+  .dot.live { background: var(--green); box-shadow: 0 0 12px var(--green); animation: pulse 1.4s infinite; }
+  .dot.off { background: var(--pink); box-shadow: 0 0 8px var(--pink); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .small { font-size: 12px; color: var(--muted); margin-top: 8px; word-break: break-word; }
+  input[type=text], input[type=password] {
+    width: 100%; padding: 14px; border-radius: 12px; border: 1px solid var(--line);
+    background: #0c0c16; color: var(--text); font-size: 16px; outline: none;
+  }
+  input:focus { border-color: var(--neon); box-shadow: 0 0 10px rgba(0,240,255,.3); }
+  input[type=file] { width: 100%; color: var(--muted); font-size: 14px; }
+  input[type=file]::file-selector-button {
+    background: transparent; color: var(--neon); border: 1px solid var(--neon);
+    border-radius: 10px; padding: 10px 14px; margin-right: 10px; font-size: 14px;
+  }
+  button {
+    width: 100%; padding: 15px; border-radius: 12px; border: 0; font-size: 16px; font-weight: 700;
+    color: #001418; background: var(--neon); box-shadow: 0 0 16px rgba(0,240,255,.45); margin-top: 12px;
+  }
+  button:disabled { opacity: .45; box-shadow: none; }
+  button.live { background: var(--green); box-shadow: 0 0 16px rgba(57,255,20,.4); }
+  button.stop { background: var(--pink); color: #fff; box-shadow: 0 0 16px rgba(255,46,147,.45); }
+  .bar { height: 10px; background: #0c0c16; border-radius: 8px; overflow: hidden; margin-top: 12px; display: none; }
+  .bar > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--neon), var(--pink)); transition: width .2s; }
+  .row { display: flex; gap: 8px; }
+  .row input { flex: 1; min-width: 0; }
+  .row button { width: auto; margin: 0; padding: 0 16px; background: transparent; color: var(--neon); border: 1px solid var(--neon); box-shadow: none; }
+  #msg { min-height: 20px; font-size: 14px; text-align: center; margin-top: 4px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>&#9889; 24/7 YouTube Live</h1>
+
+  <div class="card">
+    <h2>Server Status</h2>
+    <div class="status"><span id="dot" class="dot"></span><span id="statusText">Checking...</span></div>
+    <div class="small" id="statusInfo"></div>
+  </div>
+
+  <div class="card">
+    <h2>1. Upload Videos (1 to 6)</h2>
+    <input type="file" id="files" accept="video/*" multiple>
+    <div class="small" id="fileInfo">No files selected</div>
+    <div class="bar" id="bar"><div id="barFill"></div></div>
+    <button id="uploadBtn" type="button">Upload to Server</button>
+  </div>
+
+  <div class="card">
+    <h2>2. YouTube Stream Key</h2>
+    <div class="row">
+      <input type="password" id="key" placeholder="xxxx-xxxx-xxxx-xxxx-xxxx" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="toggleKey" type="button">Show</button>
+    </div>
+    <button id="startBtn" class="live" type="button">&#9654; Start Live Stream</button>
+    <button id="stopBtn" class="stop" type="button">&#9632; Stop Stream</button>
+  </div>
+
+  <div id="msg"></div>
+</div>
+
+<script>
+  // Put your Render URL here before building the APK, e.g. "https://my-live.onrender.com"
+  const SERVER_URL = "https://YOUR-APP-NAME.onrender.com";
+  const BASE = (SERVER_URL && SERVER_URL.indexOf("YOUR-APP-NAME") === -1 ? SERVER_URL : window.location.origin).replace(/\/+$/, "");
+
+  const $ = (id) => document.getElementById(id);
+
+  function say(text, ok) {
+    const m = $("msg");
+    m.textContent = text;
+    m.style.color = ok === false ? "#ff2e93" : ok ? "#39ff14" : "#8a8aa8";
+  }
+
+  function fmt(sec) {
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    return h + "h " + m + "m " + s + "s";
+  }
+
+  async function api(path, opts, timeoutMs) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), timeoutMs || 20000);
+    try {
+      const r = await fetch(BASE + path, Object.assign({ signal: ctrl.signal }, opts || {}));
+      let j;
+      try { j = await r.json(); } catch (e) { j = { ok: false, message: "Bad server response" }; }
+      return j;
+    } finally {
+      clearTimeout(t);
+    }
+  }
+
+  try { $("key").value = localStorage.getItem("ytStreamKey") || ""; } catch (e) {}
+  $("key").addEventListener("input", () => {
+    try { localStorage.setItem("ytStreamKey", $("key").value.trim()); } catch (e) {}
+  });
+  $("toggleKey").addEventListener("click", () => {
+    const k = $("key");
+    const show = k.type === "password";
+    k.type = show ? "text" : "password";
+    $("toggleKey").textContent = show ? "Hide" : "Show";
+  });
+
+  $("files").addEventListener("change", () => {
+    const f = $("files").files;
+    if (f.length > 6) {
+      $("fileInfo").textContent = "Maximum 6 videos allowed. Selected: " + f.length;
+    } else if (f.length === 0) {
+      $("fileInfo").textContent = "No files selected";
+    } else {
+      let mb = 0;
+      for (const x of f) mb += x.size;
+      $("fileInfo").textContent = f.length + " video(s) selected, " + (mb / 1048576).toFixed(1) + " MB total";
+    }
+  });
+
+  $("uploadBtn").addEventListener("click", () => {
+    const f = $("files").files;
+    if (f.length < 1) return say("Select at least 1 video.", false);
+    if (f.length > 6) return say("Select at most 6 videos.", false);
+
+    const fd = new FormData();
+    for (const file of f) fd.append("videos", file, file.name);
+
+    const xhr = new XMLHttpRequest();
+    $("uploadBtn").disabled = true;
+    $("bar").style.display = "block";
+    $("barFill").style.width = "0%";
+    say("Uploading...");
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) {
+        const p = Math.round((e.loaded / e.total) * 100);
+        $("barFill").style.width = p + "%";
+        say("Uploading... " + p + "%");
+      }
+    };
+    xhr.onload = () => {
+      $("uploadBtn").disabled = false;
+      let j = {};
+      try { j = JSON.parse(xhr.responseText); } catch (e) {}
+      if (xhr.status >= 200 && xhr.status < 300 && j.ok) {
+        $("barFill").style.width = "100%";
+        say(j.message, true);
+      } else {
+        say(j.message || "Upload failed (HTTP " + xhr.status + ")", false);
+      }
+      refreshStatus();
+    };
+    xhr.onerror = () => {
+      $("uploadBtn").disabled = false;
+      say("Network error. Is the server awake?", false);
+    };
+    xhr.ontimeout = xhr.onerror;
+    xhr.open("POST", BASE + "/upload");
+    xhr.send(fd);
+  });
+
+  $("startBtn").addEventListener("click", async () => {
+    const key = $("key").value.trim();
+    if (!key) return say("Enter your YouTube stream key.", false);
+    $("startBtn").disabled = true;
+    say("Starting...");
+    try {
+      const j = await api("/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ streamKey: key })
+      });
+      say(j.message || "Done", !!j.ok);
+    } catch (e) {
+      say("Could not reach server.", false);
+    }
+    $("startBtn").disabled = false;
+    refreshStatus();
+  });
+
+  $("stopBtn").addEventListener("click", async () => {
+    $("stopBtn").disabled = true;
+    say("Stopping...");
+    try {
+      const j = await api("/stop", { method: "POST" });
+      say(j.message || "Stopped", !!j.ok);
+    } catch (e) {
+      say("Could not reach server.", false);
+    }
+    $("stopBtn").disabled = false;
+    refreshStatus();
+  });
+
+  async function refreshStatus() {
+    try {
+      const s = await api("/status", null, 15000);
+      const dot = $("dot");
+      if (s.streaming) {
+        dot.className = "dot live";
+        $("statusText").textContent = "LIVE";
+        $("statusInfo").textContent = "Uptime " + fmt(s.uptimeSeconds) + " | Videos: " + s.videos + " | Restarts: " + s.restarts;
+      } else if (s.wanted) {
+        dot.className = "dot off";
+        $("statusText").textContent = "Reconnecting...";
+        $("statusInfo").textContent = s.lastLog || "";
+      } else {
+        dot.className = "dot off";
+        $("statusText").textContent = "Offline (not streaming)";
+        $("statusInfo").textContent = "Videos on server: " + s.videos;
+      }
+    } catch (e) {
+      $("dot").className = "dot";
+      $("statusText").textContent = "Server unreachable / waking up";
+      $("statusInfo").textContent = BASE;
+    }
+  }
+
+  refreshStatus();
+  setInterval(refreshStatus, 5000);
+</script>
+</body>
+</html>
